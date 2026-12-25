@@ -5,7 +5,7 @@ import android.net.Uri;
 
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
-import androidx.media3.common.util.UnstableApi;
+import androidx.media3.common.util.UnstableApi;\nimport androidx.media3.effect.Presentation;\nimport androidx.media3.transformer.Effects;
 import androidx.media3.transformer.Composition;
 import androidx.media3.transformer.EditedMediaItem;
 import androidx.media3.transformer.EditedMediaItemSequence;
@@ -55,7 +55,7 @@ public final class MontageExportEngine {
                 media.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(start).build());
             }
-            videoItems.add(new EditedMediaItem.Builder(media.build()).build());
+            videoItems.add(new EditedMediaItem.Builder(media.build())\n                    .setEffects(new Effects(java.util.Collections.emptyList(),\n                            java.util.Collections.singletonList(Presentation.createForWidthAndHeight(3840, 2160, Presentation.LAYOUT_SCALE_TO_FIT))))\n                    .build());
         }
 
         ArrayList<EditedMediaItemSequence> sequences = new ArrayList<>();
