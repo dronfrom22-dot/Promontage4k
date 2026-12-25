@@ -158,7 +158,7 @@ public class MainActivity extends Activity {
         tracks.removeAllViews();
         TextView vh=new TextView(this);vh.setText("ВІДЕО 1");vh.setTextColor(0xff8fc8ff);tracks.addView(vh);
         videoLane=new LinearLayout(this);videoLane.setOrientation(0);tracks.addView(videoLane);
-        for(int i=0;i<clips.size();i++){final int ix=i;TextView c=new TextView(this);c.setText((i==selected?"▶ ":"")+"Кліп "+(i+1));c.setTextColor(-1);c.setGravity(Gravity.CENTER);c.setPadding(16,12,16,12);c.setBackgroundColor(i==selected?0xff167da7:0xff31516b);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(135,48);p.setMargins(3,3,3,3);videoLane.addView(c,p);c.setOnClickListener(v->{selected=ix;drawTracks();playSelected();updateTrimLabel();});}
+        for(int i=0;i<clips.size();i++){final int ix=i;TextView c=new TextView(this);c.setText((i==selected?"▶ ":"")+"Кліп "+(i+1)+(clipStartMs.get(i)>=0?" · "+time(clipStartMs.get(i)):""));c.setTextColor(-1);c.setGravity(Gravity.CENTER);c.setPadding(16,12,16,12);c.setBackgroundColor(i==selected?0xff167da7:0xff31516b);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(135,48);p.setMargins(3,3,3,3);videoLane.addView(c,p);c.setOnClickListener(v->{selected=ix;drawTracks();playSelected();updateTrimLabel();});}
         TextView ah=new TextView(this);ah.setText("АУДІО "+audioTracks.size()+"   "+(audioTracks.isEmpty()?"(додайте аудіо)":"мікшування "+audioTracks.size()+" доріжок у предпрослуховуванні"));ah.setTextColor(0xff9ee0b0);ah.setPadding(2,8,2,3);tracks.addView(ah);
     }
 
