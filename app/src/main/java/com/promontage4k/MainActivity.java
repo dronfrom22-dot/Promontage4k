@@ -256,7 +256,7 @@ public class MainActivity extends Activity {
                             ArrayList<Long> orderedIn=new ArrayList<>(),orderedOut=new ArrayList<>(),orderedStarts=new ArrayList<>();
                             for(AudioSyncEngine.Match m:matches){
                                 int ix=originalIndices.get(m.clipIndex);
-                                orderedClips.add(clips.get(ix));orderedIn.add(trimIn.get(ix));orderedOut.add(trimOut.get(ix));orderedStarts.add(m.offsetMs);
+                                orderedClips.add(clips.get(ix));orderedIn.add(trimIn.get(ix));orderedOut.add(trimOut.get(ix));orderedStarts.add(m.offsetMs<0?-1L:m.offsetMs+trimIn.get(ix));
                             }
                             boolean[] included=new boolean[clips.size()];
                             for(Integer ix:originalIndices)included[ix]=true;
