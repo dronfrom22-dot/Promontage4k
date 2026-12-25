@@ -19,7 +19,8 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 
-@androidx.media3.common.util.UnstableApi\npublic class MainActivity extends Activity {
+@androidx.media3.common.util.UnstableApi
+public class MainActivity extends Activity {
     private final ArrayList<Uri> clips = new ArrayList<>();
     private final ArrayList<Long> trimIn = new ArrayList<>();
     private final ArrayList<Long> trimOut = new ArrayList<>();
