@@ -197,13 +197,24 @@ public class MainActivity extends Activity {
             try{
                 MediaPlayer p=new MediaPlayer(); p.setDataSource(this,u); p.setLooping(true);
                 float volume=audioMuted.get(i)?0f:audioVolumes.get(i); p.setVolume(volume,volume);
-                p.setOnPreparedListener(mp->{if(preview!=null&&preview.isPlaying()){mp.seekTo(preview.getCurrentPosition());mp.start();}});
+                p.setOnPreparedListener(mp->{if(preview!=null&&preview.isPlaying()){mp.seekTo(timelinePlayhead());mp.start();}});
                 p.prepareAsync(); audioPlayers.add(p);
             }catch(Exception e){audioPlayers.add(null);status.setText("  Не вдалося відкрити аудіо: "+e.getMessage());}
         }
     }
+    private int timelinePlayhead(){
+        if(preview==null)return 0;
+        long sourcePosition=preview.getCurrentPosition();
+        if(selected>=0&&selected<clips.size()){
+            long sourceIn=trimIn.get(selected);
+            long timelineStart=clipStartMs.get(selected);
+            long position=timelineStart>=0?timelineStart+sourcePosition-sourceIn:sourcePosition-sourceIn;
+            return (int)Math.max(0L,Math.min(Integer.MAX_VALUE,position));
+        }
+        return (int)Math.max(0L,sourcePosition);
+    }
     private void syncAudioToVideo(){
-        if(preview==null)return; int pos=preview.getCurrentPosition();
+        if(preview==null)return; int pos=timelinePlayhead();
         for(MediaPlayer p:audioPlayers)if(p!=null)try{
             if(p.isPlaying()){if(Math.abs(p.getCurrentPosition()-pos)>500)p.seekTo(pos);}
             else {p.seekTo(pos);if(preview.isPlaying())p.start();}
