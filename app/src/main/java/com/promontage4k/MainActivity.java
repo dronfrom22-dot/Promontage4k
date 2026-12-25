@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
         drawTracks();
         Button export=new Button(this); export.setText("Экспорт выбранного фрагмента → MP4");
         export.setOnClickListener(v->exportDialog()); root.addView(export);
-        TextView note=new TextView(this); note.setText("Доступно: імпорт відео/аудіо, кілька аудіодоріжок у предпрослуховуванні, split, IN/OUT, титр і фільтри предпрослуховування, MP4 trim-export. Титри/фільтри/мікшування поки не включаються у фінальний рендер; переходи, beat-sync та апаратний 4K-рендер потребують наступного етапу.");
+        TextView note=new TextView(this); note.setText("Експорт: послідовний H.264/AAC монтаж 4K із доданими аудіодоріжками. Автосинхронізація шукає звукові збіги й упорядковує кліпи, але поки не задає точні позиції. Титри й фільтри — лише предпрослуховування; кросфейди та перевірка на фізичному пристрої ще не завершені.");
         note.setTextColor(0xffaeb9ca); note.setTextSize(11); note.setPadding(4,3,4,0); root.addView(note);
         handler.post(progressTick);
     }
