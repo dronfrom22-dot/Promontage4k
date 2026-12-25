@@ -135,14 +135,14 @@ public class MainActivity extends Activity {
     private void markIn(){
         if(!validSelection())return; long p=playhead(); long end=trimOut.get(selected)<0?durationMs:trimOut.get(selected);
         if(p>=end){status.setText("  IN має бути раніше за OUT");return;}
-        trimIn.set(selected,p); updateTrimLabel(); status.setText("  IN: "+time(p));
+        long previousIn=trimIn.get(selected);\n        if(clipStartMs.get(selected)>=0)clipStartMs.set(selected,Math.max(0L,clipStartMs.get(selected)+(p-previousIn)));\n        trimIn.set(selected,p); updateTrimLabel(); status.setText("  IN: "+time(p));
     }
     private void markOut(){
         if(!validSelection())return; long p=playhead();
         if(p<=trimIn.get(selected)){status.setText("  OUT має бути пізніше за IN");return;}
         trimOut.set(selected,p); updateTrimLabel(); status.setText("  OUT: "+time(p));
     }
-    private void resetTrim(){if(!validSelection())return;trimIn.set(selected,0L);trimOut.set(selected,-1L);updateTrimLabel();status.setText("  Межі скинуто");}
+    private void resetTrim(){if(!validSelection())return;long previousIn=trimIn.get(selected);if(clipStartMs.get(selected)>=0)clipStartMs.set(selected,Math.max(0L,clipStartMs.get(selected)-previousIn));trimIn.set(selected,0L);trimOut.set(selected,-1L);updateTrimLabel();status.setText("  Межі скинуто");}
     private boolean validSelection(){if(selected<0||selected>=clips.size()){status.setText("  Спочатку виберіть кліп");return false;}return true;}
     private String time(long ms){return String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000);}
     private void updateTrimLabel(){
