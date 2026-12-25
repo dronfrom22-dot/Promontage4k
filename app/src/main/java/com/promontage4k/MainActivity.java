@@ -24,6 +24,7 @@ public class MainActivity extends Activity {
     private final ArrayList<Uri> clips = new ArrayList<>();
     private final ArrayList<Long> trimIn = new ArrayList<>();
     private final ArrayList<Long> trimOut = new ArrayList<>();
+    private final ArrayList<Long> clipStartMs = new ArrayList<>();
     private Uri music;
     private final ArrayList<Uri> audioTracks = new ArrayList<>();
     private final ArrayList<MediaPlayer> audioPlayers = new ArrayList<>();
@@ -115,7 +116,7 @@ public class MainActivity extends Activity {
         if(res!=RESULT_OK||data==null||data.getData()==null)return;
         Uri u=data.getData();
         try {getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
-        if(req==PICK_VIDEO){clips.add(u);trimIn.add(0L);trimOut.add(-1L);selected=clips.size()-1;playSelected();drawTracks();}
+        if(req==PICK_VIDEO){clips.add(u);trimIn.add(0L);trimOut.add(-1L);clipStartMs.add(-1L);selected=clips.size()-1;playSelected();drawTracks();}
         if(req==PICK_AUDIO){music=u;audioTracks.add(u);audioVolumes.add(0.75f);audioMuted.add(false);prepareAudioPlayers();drawTracks();status.setText("  Аудіодоріжку додано: "+audioTracks.size());}
         if(req==SAVE_VIDEO)exportTrimmed(u);
     }
@@ -151,8 +152,8 @@ public class MainActivity extends Activity {
         trimLabel.setText("IN  "+time(a)+"       OUT  "+(b>0?time(b):"кінець кліпу"));
     }
     private boolean validSelectionSilent(){return selected>=0&&selected<clips.size();}
-    private void removeClip(){if(!validSelection())return;clips.remove(selected);trimIn.remove(selected);trimOut.remove(selected);selected=clips.isEmpty()?-1:Math.min(selected,clips.size()-1);drawTracks();if(selected>=0)playSelected();else{preview.stopPlayback();durationMs=0;seek.setProgress(0);updateTrimLabel();status.setText("  Таймлайн пуст");}}
-    private void moveClip(int d){int n=selected+d;if(selected<0||n<0||n>=clips.size())return;Uri u=clips.remove(selected);Long a=trimIn.remove(selected),b=trimOut.remove(selected);clips.add(n,u);trimIn.add(n,a);trimOut.add(n,b);selected=n;drawTracks();playSelected();updateTrimLabel();}
+    private void removeClip(){if(!validSelection())return;clips.remove(selected);trimIn.remove(selected);trimOut.remove(selected);clipStartMs.remove(selected);selected=clips.isEmpty()?-1:Math.min(selected,clips.size()-1);drawTracks();if(selected>=0)playSelected();else{preview.stopPlayback();durationMs=0;seek.setProgress(0);updateTrimLabel();status.setText("  Таймлайн пуст");}}
+    private void moveClip(int d){int n=selected+d;if(selected<0||n<0||n>=clips.size())return;Uri u=clips.remove(selected);Long a=trimIn.remove(selected),b=trimOut.remove(selected),t=clipStartMs.remove(selected);clips.add(n,u);trimIn.add(n,a);trimOut.add(n,b);clipStartMs.add(n,t);selected=n;drawTracks();playSelected();updateTrimLabel();}
     private void drawTracks(){
         tracks.removeAllViews();
         TextView vh=new TextView(this);vh.setText("ВІДЕО 1");vh.setTextColor(0xff8fc8ff);tracks.addView(vh);
@@ -167,6 +168,8 @@ public class MainActivity extends Activity {
         if(p<=a+100||p>=b-100){status.setText("  Поставте курсор всередині фрагмента");return;}
         Uri u=clips.get(selected); clips.add(selected+1,u);
         long oldOut=trimOut.get(selected); trimOut.set(selected,p);
+        long rightStart=clipStartMs.get(selected)<0?-1L:clipStartMs.get(selected)+(p-a);
+        clipStartMs.add(selected+1,rightStart);
         trimIn.add(selected+1,p); trimOut.add(selected+1,oldOut);
         selected++; drawTracks(); playSelected(); updateTrimLabel(); status.setText("  Кліп розділено на дві частини");
     }
@@ -250,19 +253,20 @@ public class MainActivity extends Activity {
                         .setMessage(report.toString())
                         .setPositiveButton("Розставити за піснею",(d,w)->{
                             ArrayList<Uri> orderedClips=new ArrayList<>();
-                            ArrayList<Long> orderedIn=new ArrayList<>(),orderedOut=new ArrayList<>();
+                            ArrayList<Long> orderedIn=new ArrayList<>(),orderedOut=new ArrayList<>(),orderedStarts=new ArrayList<>();
                             for(AudioSyncEngine.Match m:matches){
                                 int ix=originalIndices.get(m.clipIndex);
-                                orderedClips.add(clips.get(ix));orderedIn.add(trimIn.get(ix));orderedOut.add(trimOut.get(ix));
+                                orderedClips.add(clips.get(ix));orderedIn.add(trimIn.get(ix));orderedOut.add(trimOut.get(ix));orderedStarts.add(m.offsetMs);
                             }
                             boolean[] included=new boolean[clips.size()];
                             for(Integer ix:originalIndices)included[ix]=true;
                             for(int i=0;i<clips.size();i++)if(!included[i]){
-                                orderedClips.add(clips.get(i));orderedIn.add(trimIn.get(i));orderedOut.add(trimOut.get(i));
+                                orderedClips.add(clips.get(i));orderedIn.add(trimIn.get(i));orderedOut.add(trimOut.get(i));orderedStarts.add(-1L);
                             }
                             clips.clear();clips.addAll(orderedClips);
                             trimIn.clear();trimIn.addAll(orderedIn);
                             trimOut.clear();trimOut.addAll(orderedOut);
+                            clipStartMs.clear();clipStartMs.addAll(orderedStarts);
                             selected=clips.isEmpty()?-1:0;
                             drawTracks();
                             if(selected>=0)playSelected();
@@ -313,10 +317,11 @@ public class MainActivity extends Activity {
         ArrayList<Uri> videoSnapshot=new ArrayList<>(clips);
         ArrayList<Long> inSnapshot=new ArrayList<>(trimIn);
         ArrayList<Long> outSnapshot=new ArrayList<>(trimOut);
+        ArrayList<Long> startSnapshot=new ArrayList<>(clipStartMs);
         ArrayList<Uri> audioSnapshot=new ArrayList<>(audioTracks);
         status.setText("  Рендер повного монтажу H.264/AAC...");
         try {
-            MontageExportEngine.export(this,videoSnapshot,inSnapshot,outSnapshot,audioSnapshot,dest,
+            MontageExportEngine.export(this,videoSnapshot,inSnapshot,outSnapshot,startSnapshot,audioSnapshot,dest,
                 new MontageExportEngine.Callback(){
                     @Override public void onCompleted(){
                         runOnUiThread(()->status.setText("  Увесь монтаж MP4 успішно збережено"));
