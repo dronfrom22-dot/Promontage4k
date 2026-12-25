@@ -66,10 +66,7 @@ public final class MontageExportEngine {
         }
 
         ArrayList<EditedMediaItemSequence> sequences = new ArrayList<>();
-        sequences.add(new EditedMediaItemSequence.Builder(videoItems)
-                .experimentalSetForceAudioTrack(true)
-                .experimentalSetForceVideoTrack(true)
-                .build());
+        sequences.add(new EditedMediaItemSequence.Builder(videoItems).build());
 
         if (audioUris != null) {
             for (Uri audio : audioUris) {
@@ -77,8 +74,6 @@ public final class MontageExportEngine {
                 EditedMediaItem item = new EditedMediaItem.Builder(MediaItem.fromUri(audio))
                         .setRemoveVideo(true).build();
                 sequences.add(new EditedMediaItemSequence.Builder(Collections.singletonList(item))
-                        .experimentalSetForceAudioTrack(true)
-                        .experimentalSetForceVideoTrack(false)
                         .setIsLooping(true)
                         .build());
             }
