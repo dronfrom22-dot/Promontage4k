@@ -24,6 +24,12 @@ public class MainActivity extends Activity {
     private final ArrayList<Long> trimIn = new ArrayList<>();
     private final ArrayList<Long> trimOut = new ArrayList<>();
     private Uri music;
+    private final ArrayList<Uri> audioTracks = new ArrayList<>();
+    private final ArrayList<MediaPlayer> audioPlayers = new ArrayList<>();
+    private TextView titleOverlay;
+    private View filterOverlay;
+    private String titleText = "";
+    private float musicVolume = 0.75f;
     private int selected = -1;
     private int durationMs = 0;
     private LinearLayout tracks, videoLane;
@@ -43,18 +49,23 @@ public class MainActivity extends Activity {
         title.setTextColor(-1); title.setTextSize(21); title.setPadding(5,5,5,10); root.addView(title);
         LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL); root.addView(bar);
         addButton(bar,"＋ Видео",v->pick(PICK_VIDEO,"video/*"));
-        addButton(bar,"♫ Музыка",v->pick(PICK_AUDIO,"audio/*"));
-        addButton(bar,"▶",v->{if(preview!=null) preview.start();});
-        addButton(bar,"Ⅱ",v->{if(preview!=null) preview.pause();});
+        addButton(bar,"♫ Додати аудіо",v->pick(PICK_AUDIO,"audio/*"));
+        addButton(bar,"✂ Розділити",v->splitClip());
+        addButton(bar,"Титр",v->editTitle());
+        addButton(bar,"Фільтр",v->chooseFilter());
+        addButton(bar,"▶",v->{if(preview!=null){preview.start();syncAudioToVideo();}});
+        addButton(bar,"Ⅱ",v->{if(preview!=null) preview.pause();stopAudio();});
         addButton(bar,"Удалить",v->removeClip());
         addButton(bar,"←",v->moveClip(-1));
         addButton(bar,"→",v->moveClip(1));
         status=new TextView(this); status.setTextColor(0xffd5deeb); status.setText("  Готово");
         bar.addView(status,new LinearLayout.LayoutParams(0,-2,1));
 
-        preview=new VideoView(this); preview.setBackgroundColor(0xff05070a);
-        LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(-1,0,1.15f);
-        vp.topMargin=8; root.addView(preview,vp);
+        FrameLayout previewFrame=new FrameLayout(this); previewFrame.setBackgroundColor(0xff05070a);
+        preview=new VideoView(this); preview.setBackgroundColor(Color.TRANSPARENT); previewFrame.addView(preview,new FrameLayout.LayoutParams(-1,-1));
+        filterOverlay=new View(this); filterOverlay.setBackgroundColor(Color.TRANSPARENT); previewFrame.addView(filterOverlay,new FrameLayout.LayoutParams(-1,-1));
+        titleOverlay=new TextView(this); titleOverlay.setTextColor(Color.WHITE); titleOverlay.setTextSize(30); titleOverlay.setGravity(Gravity.CENTER); titleOverlay.setShadowLayer(5,2,2,Color.BLACK); previewFrame.addView(titleOverlay,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(-1,0,1.15f); vp.topMargin=8; root.addView(previewFrame,vp);
         seek=new SeekBar(this); root.addView(seek,new LinearLayout.LayoutParams(-1,-2));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar s,int p,boolean user){if(user&&preview!=null)preview.seekTo(p);}
@@ -77,15 +88,15 @@ public class MainActivity extends Activity {
         drawTracks();
         Button export=new Button(this); export.setText("Экспорт выбранного фрагмента → MP4");
         export.setOnClickListener(v->exportDialog()); root.addView(export);
-        TextView note=new TextView(this); note.setText("Работает: импорт, предпросмотр, порядок клипов, установка IN/OUT, обрезанный MP4-экспорт без перекодирования. Музыкальный файл пока только импортируется; аудиомикширование, эффекты и переходы ещё в разработке.");
+        TextView note=new TextView(this); note.setText("Доступно: імпорт відео/аудіо, кілька аудіодоріжок у предпрослуховуванні, split, IN/OUT, титр і фільтри предпрослуховування, MP4 trim-export. Титри/фільтри/мікшування поки не включаються у фінальний рендер; переходи, beat-sync та апаратний 4K-рендер потребують наступного етапу.");
         note.setTextColor(0xffaeb9ca); note.setTextSize(11); note.setPadding(4,3,4,0); root.addView(note);
         handler.post(progressTick);
     }
     private final Runnable progressTick=new Runnable(){public void run(){
-        if(preview!=null&&preview.isPlaying()&&!updatingSeek){int p=preview.getCurrentPosition();seek.setProgress(p);}
+        if(preview!=null&&preview.isPlaying()&&!updatingSeek){int p=preview.getCurrentPosition();seek.setProgress(p);syncAudioToVideo();}
         handler.postDelayed(this,250);
     }};
-    @Override protected void onDestroy(){handler.removeCallbacks(progressTick);super.onDestroy();}
+    @Override protected void onDestroy(){handler.removeCallbacks(progressTick);for(MediaPlayer p:audioPlayers)try{p.release();}catch(Exception ignored){}super.onDestroy();}
     private void addButton(LinearLayout bar,String t,View.OnClickListener l) {
         Button b=new Button(this); b.setText(t); b.setTextSize(10); b.setMinWidth(0); b.setPadding(5,2,5,2); b.setOnClickListener(l); bar.addView(b);
     }
@@ -100,7 +111,7 @@ public class MainActivity extends Activity {
         Uri u=data.getData();
         try {getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
         if(req==PICK_VIDEO){clips.add(u);trimIn.add(0L);trimOut.add(-1L);selected=clips.size()-1;playSelected();drawTracks();}
-        if(req==PICK_AUDIO){music=u;drawTracks();status.setText("  Аудіофайл додано (мікшування ще не активне)");}
+        if(req==PICK_AUDIO){music=u;audioTracks.add(u);prepareAudioPlayers();drawTracks();status.setText("  Аудіодоріжку додано: "+audioTracks.size());}
         if(req==SAVE_VIDEO)exportTrimmed(u);
     }
     private void playSelected(){
@@ -110,8 +121,7 @@ public class MainActivity extends Activity {
             durationMs=mp.getDuration(); seek.setMax(Math.max(1,durationMs));
             long end=trimOut.get(selected)<0?durationMs:Math.min(trimOut.get(selected),(long)durationMs);
             mp.seekTo((int)Math.min(trimIn.get(selected),end));
-            updateTrimLabel();
-            mp.start();
+            updateTrimLabel(); syncAudioToVideo(); mp.start();
         });
         status.setText("  Кліп "+(selected+1)+" / "+clips.size());
     }
@@ -143,8 +153,54 @@ public class MainActivity extends Activity {
         TextView vh=new TextView(this);vh.setText("ВІДЕО 1");vh.setTextColor(0xff8fc8ff);tracks.addView(vh);
         videoLane=new LinearLayout(this);videoLane.setOrientation(0);tracks.addView(videoLane);
         for(int i=0;i<clips.size();i++){final int ix=i;TextView c=new TextView(this);c.setText((i==selected?"▶ ":"")+"Кліп "+(i+1));c.setTextColor(-1);c.setGravity(Gravity.CENTER);c.setPadding(16,12,16,12);c.setBackgroundColor(i==selected?0xff167da7:0xff31516b);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(135,48);p.setMargins(3,3,3,3);videoLane.addView(c,p);c.setOnClickListener(v->{selected=ix;drawTracks();playSelected();updateTrimLabel();});}
-        TextView ah=new TextView(this);ah.setText("АУДІО 1   "+(music==null?"(додайте музику)":"Файл додано — мікшування ще не активне"));ah.setTextColor(0xff9ee0b0);ah.setPadding(2,8,2,3);tracks.addView(ah);
+        TextView ah=new TextView(this);ah.setText("АУДІО "+audioTracks.size()+"   "+(audioTracks.isEmpty()?"(додайте аудіо)":"мікшування "+audioTracks.size()+" доріжок у предпрослуховуванні"));ah.setTextColor(0xff9ee0b0);ah.setPadding(2,8,2,3);tracks.addView(ah);
     }
+
+    private void splitClip(){
+        if(!validSelection())return;
+        long p=playhead(), a=trimIn.get(selected), b=trimOut.get(selected)<0?durationMs:trimOut.get(selected);
+        if(p<=a+100||p>=b-100){status.setText("  Поставте курсор всередині фрагмента");return;}
+        Uri u=clips.get(selected); clips.add(selected+1,u);
+        long oldOut=trimOut.get(selected); trimOut.set(selected,p);
+        trimIn.add(selected+1,p); trimOut.add(selected+1,oldOut);
+        selected++; drawTracks(); playSelected(); updateTrimLabel(); status.setText("  Кліп розділено на дві частини");
+    }
+    private void editTitle(){
+        EditText input=new EditText(this); input.setSingleLine(false); input.setText(titleText); input.setHint("Текст титру");
+        new android.app.AlertDialog.Builder(this).setTitle("Титр у предпрослуховуванні").setView(input)
+          .setPositiveButton("Застосувати",(d,w)->{titleText=input.getText().toString();titleOverlay.setText(titleText);status.setText("  Титр застосовано до предпрослуховування");})
+          .setNegativeButton("Скасувати",null).show();
+    }
+    private void chooseFilter(){
+        final String[] names={"Без фільтра","Теплий","Холодний","Віньєтка (легка)","Монохромне тонування"};
+        final int[] colors={Color.TRANSPARENT,0x22ff9b45,0x223d8fff,0x44000000,0x33808080};
+        new android.app.AlertDialog.Builder(this).setTitle("Фільтр предпрослуховування").setItems(names,(d,which)->{
+            filterOverlay.setBackgroundColor(colors[which]);
+            status.setText("  Фільтр предпрослуховування: "+names[which]+" (не входить у фінальний рендер)");
+        }).show();
+    }
+    private void prepareAudioPlayers(){
+        for(MediaPlayer p:audioPlayers)try{p.release();}catch(Exception ignored){}
+        audioPlayers.clear();
+        for(Uri u:audioTracks){
+            try{
+                MediaPlayer p=new MediaPlayer(); p.setDataSource(this,u); p.setLooping(true);
+                p.setVolume(musicVolume,musicVolume);
+                p.setOnPreparedListener(mp->{if(preview!=null&&preview.isPlaying()){mp.seekTo(preview.getCurrentPosition());mp.start();}});
+                p.prepareAsync(); audioPlayers.add(p);
+            }catch(Exception e){status.setText("  Не вдалося відкрити аудіо: "+e.getMessage());}
+        }
+    }
+    private void syncAudioToVideo(){
+        if(preview==null)return; int pos=preview.getCurrentPosition();
+        for(MediaPlayer p:audioPlayers)try{
+            if(p.isPlaying()){if(Math.abs(p.getCurrentPosition()-pos)>500)p.seekTo(pos);}
+            else {p.seekTo(pos);if(preview.isPlaying())p.start();}
+        }catch(Exception ignored){}
+    }
+    private void stopAudio(){for(MediaPlayer p:audioPlayers)try{if(p.isPlaying())p.pause();}catch(Exception ignored){}}
+    @Override protected void onPause(){super.onPause();stopAudio();}
+
     private void exportDialog(){
         if(!validSelection())return;
         long end=trimOut.get(selected)<0?durationMs:trimOut.get(selected);
