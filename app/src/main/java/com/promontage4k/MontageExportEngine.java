@@ -5,6 +5,8 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
@@ -108,7 +110,8 @@ public final class MontageExportEngine {
         }
 
         File output = File.createTempFile("promontage-render-", ".mp4", context.getCacheDir());
-        Composition composition = new Composition.Builder(sequences).build();
+        Composition composition = new Composition.Builder(sequences)
+                .experimentalSetForceAudioTrack(true).build();
         Transformer transformer = new Transformer.Builder(context)
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
@@ -135,7 +138,14 @@ public final class MontageExportEngine {
                         callback.onError(message(e));
                     }
                 }).build();
-        transformer.start(composition, output.getAbsolutePath());
+        new Handler(Looper.getMainLooper()).post(() -> {
+            try {
+                transformer.start(composition, output.getAbsolutePath());
+            } catch (Exception e) {
+                output.delete();
+                callback.onError(message(e));
+            }
+        });
     }
 
     private static File createBlackFrame(Context context) throws Exception {
