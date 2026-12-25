@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
         addButton(bar,"＋ Видео",v->pick(PICK_VIDEO,"video/*"));
         addButton(bar,"♫ Додати аудіо",v->pick(PICK_AUDIO,"audio/*"));
         addButton(bar,"Мікшер",v->showAudioMixer());
+        addButton(bar,"Автосинхр.",v->autoSyncBySong());
         addButton(bar,"✂ Розділити",v->splitClip());
         addButton(bar,"Титр",v->editTitle());
         addButton(bar,"Фільтр",v->chooseFilter());
@@ -203,6 +204,77 @@ public class MainActivity extends Activity {
         }catch(Exception ignored){}
     }
     private void stopAudio(){for(MediaPlayer p:audioPlayers)if(p!=null)try{if(p.isPlaying())p.pause();}catch(Exception ignored){}}
+
+    private void autoSyncBySong(){
+        if(audioTracks.isEmpty()){
+            status.setText("  Додайте пісню на аудіодоріжку — вона буде еталоном");
+            return;
+        }
+        if(clips.size()<2){
+            status.setText("  Додайте щонайменше два відеофрагменти");
+            return;
+        }
+        status.setText("  Аналіз звукових хвиль... не закривайте редактор");
+        new Thread(()->{
+            try{
+                float[] song=AudioSyncEngine.decodeEnvelope(this,audioTracks.get(0));
+                ArrayList<float[]> envelopes=new ArrayList<>();
+                ArrayList<Integer> originalIndices=new ArrayList<>();
+                ArrayList<String> failures=new ArrayList<>();
+                for(int i=0;i<clips.size();i++){
+                    try{
+                        envelopes.add(AudioSyncEngine.decodeEnvelope(this,clips.get(i)));
+                        originalIndices.add(i);
+                    }catch(Exception e){
+                        failures.add("Кліп "+(i+1)+": "+(e.getMessage()==null?"немає аудіо":e.getMessage()));
+                    }
+                }
+                ArrayList<AudioSyncEngine.Match> matches=new ArrayList<>(AudioSyncEngine.sortBySongPosition(song,envelopes));
+                runOnUiThread(()->{
+                    if(matches.isEmpty()){
+                        status.setText("  Не знайдено відео з придатною звуковою доріжкою");
+                        return;
+                    }
+                    StringBuilder report=new StringBuilder("Збіги з основною піснею:\n");
+                    for(AudioSyncEngine.Match m:matches){
+                        int ix=originalIndices.get(m.clipIndex);
+                        report.append("Кліп ").append(ix+1).append(": ");
+                        if(m.offsetMs<0) report.append("збіг не знайдено");
+                        else report.append(time(m.offsetMs)).append("  •  ").append(Math.round(m.confidence*100)).append("%");
+                        report.append("\n");
+                    }
+                    if(!failures.isEmpty()) report.append("\nПропущено: ").append(failures.size()).append(" кліп(ів) без декодованого звуку.");
+                    new android.app.AlertDialog.Builder(this)
+                        .setTitle("Результат автосинхронізації")
+                        .setMessage(report.toString())
+                        .setPositiveButton("Розставити за піснею",(d,w)->{
+                            ArrayList<Uri> orderedClips=new ArrayList<>();
+                            ArrayList<Long> orderedIn=new ArrayList<>(),orderedOut=new ArrayList<>();
+                            for(AudioSyncEngine.Match m:matches){
+                                int ix=originalIndices.get(m.clipIndex);
+                                orderedClips.add(clips.get(ix));orderedIn.add(trimIn.get(ix));orderedOut.add(trimOut.get(ix));
+                            }
+                            boolean[] included=new boolean[clips.size()];
+                            for(Integer ix:originalIndices)included[ix]=true;
+                            for(int i=0;i<clips.size();i++)if(!included[i]){
+                                orderedClips.add(clips.get(i));orderedIn.add(trimIn.get(i));orderedOut.add(trimOut.get(i));
+                            }
+                            clips.clear();clips.addAll(orderedClips);
+                            trimIn.clear();trimIn.addAll(orderedIn);
+                            trimOut.clear();trimOut.addAll(orderedOut);
+                            selected=clips.isEmpty()?-1:0;
+                            drawTracks();
+                            if(selected>=0)playSelected();
+                            status.setText("  Відеофрагменти розставлено за позицією у пісні");
+                        })
+                        .setNegativeButton("Скасувати",null).show();
+                });
+            }catch(Exception e){
+                String message=e.getMessage()==null?"невідома помилка":e.getMessage();
+                runOnUiThread(()->status.setText("  Помилка аналізу аудіо: "+message));
+            }
+        }).start();
+    }
 
     private void showAudioMixer(){
         if(audioTracks.isEmpty()){status.setText("  Спочатку додайте аудіодоріжку");return;}
