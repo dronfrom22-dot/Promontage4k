@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
     private float musicVolume = 0.75f;
     private int selected = -1;
     private int durationMs = 0;
-    private LinearLayout tracks, videoLane;
+    private LinearLayout tracks, videoLane, audioLane;
     private VideoView preview;
     private TextView status, trimLabel;
     private SeekBar seek;
@@ -52,7 +52,8 @@ public class MainActivity extends Activity {
         TextView title=new TextView(this); title.setText("ProMontage 4K  •  VIDEO EDITOR");
         title.setTextColor(-1); title.setTextSize(21); title.setPadding(5,5,5,10); root.addView(title);
         LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL); root.addView(bar);
-        addButton(bar,"＋ Видео",v->pick(PICK_VIDEO,"video/*"));
+        addButton(bar,"＋ Відео",v->pick(PICK_VIDEO,"video/*"));
+        addButton(bar,"＋ Усі відео",v->pickAllVideos());
         addButton(bar,"♫ Додати аудіо",v->pick(PICK_AUDIO,"audio/*"));
         addButton(bar,"Мікшер",v->showAudioMixer());
         addButton(bar,"Автосинхр.",v->autoSyncBySong());
@@ -106,6 +107,12 @@ public class MainActivity extends Activity {
     private void addButton(LinearLayout bar,String t,View.OnClickListener l) {
         Button b=new Button(this); b.setText(t); b.setTextSize(10); b.setMinWidth(0); b.setPadding(5,2,5,2); b.setOnClickListener(l); bar.addView(b);
     }
+    private void pickAllVideos() {
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType("video/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(i,PICK_VIDEO);
+    }
     private void pick(int code,String type) {
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType(type); i.addCategory(Intent.CATEGORY_OPENABLE);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
@@ -113,13 +120,25 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int req,int res,Intent data) {
         super.onActivityResult(req,res,data);
-        if(res!=RESULT_OK||data==null||data.getData()==null)return;
-        Uri u=data.getData();
-        try {getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
-        if(req==PICK_VIDEO){clips.add(u);trimIn.add(0L);trimOut.add(-1L);clipStartMs.add(-1L);selected=clips.size()-1;playSelected();drawTracks();}
-        if(req==PICK_AUDIO){music=u;audioTracks.add(u);audioVolumes.add(0.75f);audioMuted.add(false);prepareAudioPlayers();drawTracks();status.setText("  Аудіодоріжку додано: "+audioTracks.size());}
+        if(res!=RESULT_OK||data==null)return;
+        if(req==PICK_VIDEO){
+            int added=0;
+            if(data.getClipData()!=null){
+                for(int i=0;i<data.getClipData().getItemCount();i++){
+                    Uri u=data.getClipData().getItemAt(i).getUri();
+                    keepPermission(u); addVideo(u); added++;
+                }
+            }else if(data.getData()!=null){Uri u=data.getData();keepPermission(u);addVideo(u);added++;}
+            if(added>0){selected=clips.size()-1;playSelected();drawTracks();status.setText("  Додано відео: "+added+" · всього "+clips.size());}
+            return;
+        }
+        if(data.getData()==null)return;
+        Uri u=data.getData(); keepPermission(u);
+        if(req==PICK_AUDIO){music=u;audioTracks.add(u);audioVolumes.add(0.75f);audioMuted.add(false);prepareAudioPlayers();drawTracks();status.setText("  Повну пісню додано на нижню аудіодоріжку");}
         if(req==SAVE_VIDEO)exportTrimmed(u);
     }
+    private void keepPermission(Uri u){try{getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}}
+    private void addVideo(Uri u){clips.add(u);trimIn.add(0L);trimOut.add(-1L);clipStartMs.add(-1L);}
     private void playSelected(){
         if(selected<0||selected>=clips.size())return;
         preview.setVideoURI(clips.get(selected));
@@ -161,7 +180,16 @@ public class MainActivity extends Activity {
         TextView vh=new TextView(this);vh.setText("ВІДЕО 1");vh.setTextColor(0xff8fc8ff);tracks.addView(vh);
         videoLane=new LinearLayout(this);videoLane.setOrientation(0);tracks.addView(videoLane);
         for(int i=0;i<clips.size();i++){final int ix=i;TextView c=new TextView(this);c.setText((i==selected?"▶ ":"")+"Кліп "+(i+1)+(clipStartMs.get(i)>=0?" · "+time(clipStartMs.get(i)):""));c.setTextColor(-1);c.setGravity(Gravity.CENTER);c.setPadding(16,12,16,12);c.setBackgroundColor(i==selected?0xff167da7:0xff31516b);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(135,48);p.setMargins(3,3,3,3);videoLane.addView(c,p);c.setOnClickListener(v->{selected=ix;drawTracks();playSelected();updateTrimLabel();});}
-        TextView ah=new TextView(this);ah.setText("АУДІО "+audioTracks.size()+"   "+(audioTracks.isEmpty()?"(додайте аудіо)":"мікшування "+audioTracks.size()+" доріжок у предпрослуховуванні"));ah.setTextColor(0xff9ee0b0);ah.setPadding(2,8,2,3);tracks.addView(ah);
+        TextView ah=new TextView(this);ah.setText("АУДІОДОРІЖКА 1 · ПОВНА ПІСНЯ");ah.setTextColor(0xff9ee0b0);ah.setPadding(2,8,2,3);tracks.addView(ah);
+        audioLane=new LinearLayout(this);audioLane.setOrientation(0);tracks.addView(audioLane);
+        if(audioTracks.isEmpty()){
+            TextView empty=new TextView(this);empty.setText("＋ Додайте повну пісню");empty.setTextColor(0xff9ee0b0);empty.setGravity(Gravity.CENTER);empty.setBackgroundColor(0xff244638);empty.setPadding(16,10,16,10);audioLane.addView(empty,new LinearLayout.LayoutParams(260,42));
+        }else{
+            for(int i=0;i<audioTracks.size();i++){
+                TextView song=new TextView(this);song.setText("♫ ПІСНЯ "+(i+1)+" · від початку до кінця");song.setTextColor(0xffeaffef);song.setGravity(Gravity.CENTER);song.setBackgroundColor(0xff24734d);song.setPadding(18,10,18,10);
+                LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(Math.max(320,clips.size()*140),42);ap.setMargins(3,2,3,2);audioLane.addView(song,ap);
+            }
+        }
     }
 
     private void splitClip(){
