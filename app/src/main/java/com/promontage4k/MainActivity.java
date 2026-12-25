@@ -13,16 +13,25 @@ import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMuxer;
 import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 
 public class MainActivity extends Activity {
     private final ArrayList<Uri> clips = new ArrayList<>();
+    private final ArrayList<Long> trimIn = new ArrayList<>();
+    private final ArrayList<Long> trimOut = new ArrayList<>();
     private Uri music;
     private int selected = -1;
+    private int durationMs = 0;
     private LinearLayout tracks, videoLane;
     private VideoView preview;
-    private TextView status, audioStatus;
+    private TextView status, trimLabel;
+    private SeekBar seek;
+    private Handler handler = new Handler(Looper.getMainLooper());
+    private boolean updatingSeek = false;
     private static final int PICK_VIDEO=41, PICK_AUDIO=42, SAVE_VIDEO=43;
 
     @Override public void onCreate(Bundle b) {
@@ -42,26 +51,43 @@ public class MainActivity extends Activity {
         addButton(bar,"→",v->moveClip(1));
         status=new TextView(this); status.setTextColor(0xffd5deeb); status.setText("  Готово");
         bar.addView(status,new LinearLayout.LayoutParams(0,-2,1));
-        LinearLayout work=new LinearLayout(this); LinearLayout.LayoutParams workP=new LinearLayout.LayoutParams(-1,0,1);
-        workP.topMargin=8; root.addView(work,workP);
+
         preview=new VideoView(this); preview.setBackgroundColor(0xff05070a);
-        work.addView(preview,new LinearLayout.LayoutParams(0,-1,1.35f));
-        TextView info=new TextView(this); info.setText("ПРЕДПРОСМОТР\n\nВыберите клип на таймлайне.\n\nПеремещение клипов: ← / →\nУдаление: кнопка «Удалить»");
-        info.setTextColor(0xffdce5f2); info.setGravity(Gravity.CENTER); info.setTextSize(16);
-        work.addView(info,new LinearLayout.LayoutParams(0,-1,1));
+        LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(-1,0,1.15f);
+        vp.topMargin=8; root.addView(preview,vp);
+        seek=new SeekBar(this); root.addView(seek,new LinearLayout.LayoutParams(-1,-2));
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar s,int p,boolean user){if(user&&preview!=null)preview.seekTo(p);}
+            public void onStartTrackingTouch(SeekBar s){}
+            public void onStopTrackingTouch(SeekBar s){}
+        });
+        LinearLayout trimBar=new LinearLayout(this); trimBar.setGravity(Gravity.CENTER);
+        root.addView(trimBar);
+        addButton(trimBar,"Установить IN",v->markIn());
+        addButton(trimBar,"Установить OUT",v->markOut());
+        addButton(trimBar,"Сбросить",v->resetTrim());
+        trimLabel=new TextView(this); trimLabel.setTextColor(0xff9ee0b0);
+        trimLabel.setPadding(8,3,8,5); root.addView(trimLabel); updateTrimLabel();
+
         TextView label=new TextView(this); label.setText("МНОГОДОРОЖЕЧНЫЙ ТАЙМЛАЙН");
-        label.setTextColor(0xff8fc8ff); label.setPadding(4,9,4,5); root.addView(label);
+        label.setTextColor(0xff8fc8ff); label.setPadding(4,5,4,4); root.addView(label);
         HorizontalScrollView scroll=new HorizontalScrollView(this); scroll.setBackgroundColor(0xff252d3b);
-        root.addView(scroll,new LinearLayout.LayoutParams(-1,150));
+        root.addView(scroll,new LinearLayout.LayoutParams(-1,105));
         tracks=new LinearLayout(this); tracks.setOrientation(1); tracks.setPadding(8,5,8,5); scroll.addView(tracks);
         drawTracks();
-        Button export=new Button(this); export.setText("Экспорт выбранного видео → MP4");
+        Button export=new Button(this); export.setText("Экспорт выбранного фрагмента → MP4");
         export.setOnClickListener(v->exportDialog()); root.addView(export);
-        TextView note=new TextView(this); note.setText("MVP: импорт, предпросмотр, порядок клипов и MP4-копирование исходного ролика. Монтаж аудио/эффекты и 4K-рендер ещё не реализованы.");
+        TextView note=new TextView(this); note.setText("Работает: импорт, предпросмотр, порядок клипов, установка IN/OUT, обрезанный MP4-экспорт без перекодирования. Музыкальный файл пока только импортируется; аудиомикширование, эффекты и переходы ещё в разработке.");
         note.setTextColor(0xffaeb9ca); note.setTextSize(11); note.setPadding(4,3,4,0); root.addView(note);
+        handler.post(progressTick);
     }
+    private final Runnable progressTick=new Runnable(){public void run(){
+        if(preview!=null&&preview.isPlaying()&&!updatingSeek){int p=preview.getCurrentPosition();seek.setProgress(p);}
+        handler.postDelayed(this,250);
+    }};
+    @Override protected void onDestroy(){handler.removeCallbacks(progressTick);super.onDestroy();}
     private void addButton(LinearLayout bar,String t,View.OnClickListener l) {
-        Button b=new Button(this); b.setText(t); b.setTextSize(11); b.setOnClickListener(l); bar.addView(b);
+        Button b=new Button(this); b.setText(t); b.setTextSize(10); b.setMinWidth(0); b.setPadding(5,2,5,2); b.setOnClickListener(l); bar.addView(b);
     }
     private void pick(int code,String type) {
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType(type); i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -73,43 +99,93 @@ public class MainActivity extends Activity {
         if(res!=RESULT_OK||data==null||data.getData()==null)return;
         Uri u=data.getData();
         try {getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
-        if(req==PICK_VIDEO){clips.add(u);selected=clips.size()-1;playSelected();drawTracks();}
-        if(req==PICK_AUDIO){music=u;audioStatus=null;drawTracks();}
-        if(req==SAVE_VIDEO)copyMp4(u);
+        if(req==PICK_VIDEO){clips.add(u);trimIn.add(0L);trimOut.add(-1L);selected=clips.size()-1;playSelected();drawTracks();}
+        if(req==PICK_AUDIO){music=u;drawTracks();status.setText("  Аудіофайл додано (мікшування ще не активне)");}
+        if(req==SAVE_VIDEO)exportTrimmed(u);
     }
     private void playSelected(){
         if(selected<0||selected>=clips.size())return;
         preview.setVideoURI(clips.get(selected));
-        preview.setOnPreparedListener(MediaPlayer::start);
-        status.setText("  Клип "+(selected+1)+" / "+clips.size());
+        preview.setOnPreparedListener(mp->{
+            durationMs=mp.getDuration(); seek.setMax(Math.max(1,durationMs));
+            long end=trimOut.get(selected)<0?durationMs:Math.min(trimOut.get(selected),(long)durationMs);
+            mp.seekTo((int)Math.min(trimIn.get(selected),end));
+            updateTrimLabel();
+            mp.start();
+        });
+        status.setText("  Кліп "+(selected+1)+" / "+clips.size());
     }
-    private void removeClip(){if(selected>=0&&selected<clips.size()){clips.remove(selected);selected=clips.isEmpty()?-1:Math.min(selected,clips.size()-1);drawTracks();if(selected>=0)playSelected();else{preview.stopPlayback();status.setText("  Таймлайн пуст");}}}
-    private void moveClip(int d){int n=selected+d;if(selected<0||n<0||n>=clips.size())return;Uri u=clips.remove(selected);clips.add(n,u);selected=n;drawTracks();playSelected();}
+    private int playhead(){return preview==null?0:preview.getCurrentPosition();}
+    private void markIn(){
+        if(!validSelection())return; long p=playhead(); long end=trimOut.get(selected)<0?durationMs:trimOut.get(selected);
+        if(p>=end){status.setText("  IN має бути раніше за OUT");return;}
+        trimIn.set(selected,p); updateTrimLabel(); status.setText("  IN: "+time(p));
+    }
+    private void markOut(){
+        if(!validSelection())return; long p=playhead();
+        if(p<=trimIn.get(selected)){status.setText("  OUT має бути пізніше за IN");return;}
+        trimOut.set(selected,p); updateTrimLabel(); status.setText("  OUT: "+time(p));
+    }
+    private void resetTrim(){if(!validSelection())return;trimIn.set(selected,0L);trimOut.set(selected,-1L);updateTrimLabel();status.setText("  Межі скинуто");}
+    private boolean validSelection(){if(selected<0||selected>=clips.size()){status.setText("  Спочатку виберіть кліп");return false;}return true;}
+    private String time(long ms){return String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000);}
+    private void updateTrimLabel(){
+        if(trimLabel==null)return;
+        if(!validSelectionSilent()){trimLabel.setText("IN 00:00.000     OUT —");return;}
+        long a=trimIn.get(selected),b=trimOut.get(selected)<0?durationMs:trimOut.get(selected);
+        trimLabel.setText("IN  "+time(a)+"       OUT  "+(b>0?time(b):"кінець кліпу"));
+    }
+    private boolean validSelectionSilent(){return selected>=0&&selected<clips.size();}
+    private void removeClip(){if(!validSelection())return;clips.remove(selected);trimIn.remove(selected);trimOut.remove(selected);selected=clips.isEmpty()?-1:Math.min(selected,clips.size()-1);drawTracks();if(selected>=0)playSelected();else{preview.stopPlayback();durationMs=0;seek.setProgress(0);updateTrimLabel();status.setText("  Таймлайн пуст");}}
+    private void moveClip(int d){int n=selected+d;if(selected<0||n<0||n>=clips.size())return;Uri u=clips.remove(selected);Long a=trimIn.remove(selected),b=trimOut.remove(selected);clips.add(n,u);trimIn.add(n,a);trimOut.add(n,b);selected=n;drawTracks();playSelected();updateTrimLabel();}
     private void drawTracks(){
         tracks.removeAllViews();
-        TextView vh=new TextView(this);vh.setText("ВИДЕО 1");vh.setTextColor(0xff8fc8ff);tracks.addView(vh);
+        TextView vh=new TextView(this);vh.setText("ВІДЕО 1");vh.setTextColor(0xff8fc8ff);tracks.addView(vh);
         videoLane=new LinearLayout(this);videoLane.setOrientation(0);tracks.addView(videoLane);
-        for(int i=0;i<clips.size();i++){final int ix=i;TextView c=new TextView(this);c.setText((i==selected?"▶ ":"")+"Клип "+(i+1));c.setTextColor(-1);c.setGravity(Gravity.CENTER);c.setPadding(16,14,16,14);c.setBackgroundColor(i==selected?0xff167da7:0xff31516b);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(150,55);p.setMargins(3,3,3,3);videoLane.addView(c,p);c.setOnClickListener(v->{selected=ix;drawTracks();playSelected();});}
-        TextView ah=new TextView(this);ah.setText("АУДИО 1   "+(music==null?"(добавьте музыку)":"Музыкальный файл добавлен — аудиомикширование пока не включено"));ah.setTextColor(0xff9ee0b0);ah.setPadding(2,12,2,5);tracks.addView(ah);
+        for(int i=0;i<clips.size();i++){final int ix=i;TextView c=new TextView(this);c.setText((i==selected?"▶ ":"")+"Кліп "+(i+1));c.setTextColor(-1);c.setGravity(Gravity.CENTER);c.setPadding(16,12,16,12);c.setBackgroundColor(i==selected?0xff167da7:0xff31516b);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(135,48);p.setMargins(3,3,3,3);videoLane.addView(c,p);c.setOnClickListener(v->{selected=ix;drawTracks();playSelected();updateTrimLabel();});}
+        TextView ah=new TextView(this);ah.setText("АУДІО 1   "+(music==null?"(додайте музику)":"Файл додано — мікшування ще не активне"));ah.setTextColor(0xff9ee0b0);ah.setPadding(2,8,2,3);tracks.addView(ah);
     }
     private void exportDialog(){
-        if(selected<0||selected>=clips.size()){status.setText("  Сначала выберите видео");return;}
-        Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("video/mp4");i.putExtra(Intent.EXTRA_TITLE,"ProMontage4K-export.mp4");startActivityForResult(i,SAVE_VIDEO);
+        if(!validSelection())return;
+        long end=trimOut.get(selected)<0?durationMs:trimOut.get(selected);
+        if(end<=trimIn.get(selected)){status.setText("  Встановіть коректні IN/OUT");return;}
+        Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("video/mp4");i.putExtra(Intent.EXTRA_TITLE,"ProMontage4K-trimmed.mp4");startActivityForResult(i,SAVE_VIDEO);
     }
-    private void copyMp4(Uri dest){
-        final Uri source=clips.get(selected); status.setText("  Экспорт...");
+    private void exportTrimmed(Uri dest){
+        final Uri source=clips.get(selected);
+        final long startUs=trimIn.get(selected)*1000L;
+        final long endMs=trimOut.get(selected)<0?Long.MAX_VALUE:trimOut.get(selected);
+        status.setText("  Експорт фрагмента...");
         new Thread(()->{
-            MediaExtractor ex=new MediaExtractor();MediaMuxer mux=null;
+            MediaExtractor ex=new MediaExtractor();MediaMuxer mux=null;ParcelFileDescriptor pfd=null;boolean started=false;
             try{
                 ex.setDataSource(this,source,null);
-                mux=new MediaMuxer(getContentResolver().openFileDescriptor(dest,"w").getFileDescriptor(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-                int[] map=new int[ex.getTrackCount()];java.util.Arrays.fill(map,-1);
-                for(int i=0;i<ex.getTrackCount();i++){MediaFormat f=ex.getTrackFormat(i);String mime=f.getString(MediaFormat.KEY_MIME);if(mime!=null&&(mime.startsWith("video/")||mime.startsWith("audio/")))map[i]=mux.addTrack(f);}
-                mux.start();ByteBuffer buf=ByteBuffer.allocate(2*1024*1024);android.media.MediaCodec.BufferInfo bi=new android.media.MediaCodec.BufferInfo();
-                for(int i=0;i<map.length;i++)if(map[i]>=0){ex.selectTrack(i);ex.seekTo(0,MediaExtractor.SEEK_TO_CLOSEST_SYNC);while(true){buf.clear();int size=ex.readSampleData(buf,0);if(size<0)break;bi.offset=0;bi.size=size;bi.presentationTimeUs=ex.getSampleTime();bi.flags=ex.getSampleFlags();mux.writeSampleData(map[i],buf,bi);ex.advance();}ex.unselectTrack(i);}
-                mux.stop();runOnUiThread(()->status.setText("  MP4 сохранён (исходное качество)"));
-            }catch(Exception e){runOnUiThread(()->status.setText("  Ошибка экспорта: "+e.getMessage()));}
-            finally{try{ex.release();}catch(Exception ignored){}if(mux!=null)try{mux.release();}catch(Exception ignored){}}
+                pfd=getContentResolver().openFileDescriptor(dest,"w");
+                if(pfd==null)throw new IllegalStateException("Не вдалося відкрити файл");
+                mux=new MediaMuxer(pfd.getFileDescriptor(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+                int count=ex.getTrackCount();int[] map=new int[count];Arrays.fill(map,-1);
+                for(int i=0;i<count;i++){MediaFormat f=ex.getTrackFormat(i);String mime=f.getString(MediaFormat.KEY_MIME);if(mime!=null&&(mime.startsWith("video/")||mime.startsWith("audio/")))map[i]=mux.addTrack(f);}
+                mux.start();started=true;
+                for(int i=0;i<count;i++)if(map[i]>=0)ex.selectTrack(i);
+                ByteBuffer buf=ByteBuffer.allocate(4*1024*1024);
+                android.media.MediaCodec.BufferInfo bi=new android.media.MediaCodec.BufferInfo();
+                long endUs=endMs==Long.MAX_VALUE?Long.MAX_VALUE:endMs*1000L;
+                ex.seekTo(startUs,MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+                while(true){
+                    int track=ex.getSampleTrackIndex();if(track<0)break;
+                    long pts=ex.getSampleTime();if(pts<0)break;
+                    if(pts>endUs)break;
+                    if(pts>=startUs&&map[track]>=0){
+                        buf.clear();int size=ex.readSampleData(buf,0);if(size<0)break;
+                        bi.offset=0;bi.size=size;bi.presentationTimeUs=pts-startUs;bi.flags=ex.getSampleFlags();
+                        mux.writeSampleData(map[track],buf,bi);
+                    }
+                    ex.advance();
+                }
+                mux.stop();started=false;
+                runOnUiThread(()->status.setText("  Фрагмент MP4 збережено"));
+            }catch(Exception e){String msg=e.getMessage()==null?"невідома помилка":e.getMessage();runOnUiThread(()->status.setText("  Помилка експорту: "+msg));}
+            finally{try{ex.release();}catch(Exception ignored){}if(mux!=null){if(started)try{mux.stop();}catch(Exception ignored){}try{mux.release();}catch(Exception ignored){}}if(pfd!=null)try{pfd.close();}catch(Exception ignored){}}
         }).start();
     }
 }
