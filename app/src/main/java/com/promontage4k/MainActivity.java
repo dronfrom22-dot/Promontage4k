@@ -26,6 +26,8 @@ public class MainActivity extends Activity {
     private Uri music;
     private final ArrayList<Uri> audioTracks = new ArrayList<>();
     private final ArrayList<MediaPlayer> audioPlayers = new ArrayList<>();
+    private final ArrayList<Float> audioVolumes = new ArrayList<>();
+    private final ArrayList<Boolean> audioMuted = new ArrayList<>();
     private TextView titleOverlay;
     private View filterOverlay;
     private String titleText = "";
@@ -50,6 +52,7 @@ public class MainActivity extends Activity {
         LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL); root.addView(bar);
         addButton(bar,"＋ Видео",v->pick(PICK_VIDEO,"video/*"));
         addButton(bar,"♫ Додати аудіо",v->pick(PICK_AUDIO,"audio/*"));
+        addButton(bar,"Мікшер",v->showAudioMixer());
         addButton(bar,"✂ Розділити",v->splitClip());
         addButton(bar,"Титр",v->editTitle());
         addButton(bar,"Фільтр",v->chooseFilter());
@@ -96,7 +99,7 @@ public class MainActivity extends Activity {
         if(preview!=null&&preview.isPlaying()&&!updatingSeek){int p=preview.getCurrentPosition();seek.setProgress(p);syncAudioToVideo();}
         handler.postDelayed(this,250);
     }};
-    @Override protected void onDestroy(){handler.removeCallbacks(progressTick);for(MediaPlayer p:audioPlayers)try{p.release();}catch(Exception ignored){}super.onDestroy();}
+    @Override protected void onDestroy(){handler.removeCallbacks(progressTick);for(MediaPlayer p:audioPlayers)if(p!=null)try{p.release();}catch(Exception ignored){}super.onDestroy();}
     private void addButton(LinearLayout bar,String t,View.OnClickListener l) {
         Button b=new Button(this); b.setText(t); b.setTextSize(10); b.setMinWidth(0); b.setPadding(5,2,5,2); b.setOnClickListener(l); bar.addView(b);
     }
@@ -111,7 +114,7 @@ public class MainActivity extends Activity {
         Uri u=data.getData();
         try {getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
         if(req==PICK_VIDEO){clips.add(u);trimIn.add(0L);trimOut.add(-1L);selected=clips.size()-1;playSelected();drawTracks();}
-        if(req==PICK_AUDIO){music=u;audioTracks.add(u);prepareAudioPlayers();drawTracks();status.setText("  Аудіодоріжку додано: "+audioTracks.size());}
+        if(req==PICK_AUDIO){music=u;audioTracks.add(u);audioVolumes.add(0.75f);audioMuted.add(false);prepareAudioPlayers();drawTracks();status.setText("  Аудіодоріжку додано: "+audioTracks.size());}
         if(req==SAVE_VIDEO)exportTrimmed(u);
     }
     private void playSelected(){
@@ -180,25 +183,50 @@ public class MainActivity extends Activity {
         }).show();
     }
     private void prepareAudioPlayers(){
-        for(MediaPlayer p:audioPlayers)try{p.release();}catch(Exception ignored){}
+        for(MediaPlayer p:audioPlayers)if(p!=null)try{p.release();}catch(Exception ignored){}
         audioPlayers.clear();
-        for(Uri u:audioTracks){
+        for(int i=0;i<audioTracks.size();i++){
+            Uri u=audioTracks.get(i);
             try{
                 MediaPlayer p=new MediaPlayer(); p.setDataSource(this,u); p.setLooping(true);
-                p.setVolume(musicVolume,musicVolume);
+                float volume=audioMuted.get(i)?0f:audioVolumes.get(i); p.setVolume(volume,volume);
                 p.setOnPreparedListener(mp->{if(preview!=null&&preview.isPlaying()){mp.seekTo(preview.getCurrentPosition());mp.start();}});
                 p.prepareAsync(); audioPlayers.add(p);
-            }catch(Exception e){status.setText("  Не вдалося відкрити аудіо: "+e.getMessage());}
+            }catch(Exception e){audioPlayers.add(null);status.setText("  Не вдалося відкрити аудіо: "+e.getMessage());}
         }
     }
     private void syncAudioToVideo(){
         if(preview==null)return; int pos=preview.getCurrentPosition();
-        for(MediaPlayer p:audioPlayers)try{
+        for(MediaPlayer p:audioPlayers)if(p!=null)try{
             if(p.isPlaying()){if(Math.abs(p.getCurrentPosition()-pos)>500)p.seekTo(pos);}
             else {p.seekTo(pos);if(preview.isPlaying())p.start();}
         }catch(Exception ignored){}
     }
-    private void stopAudio(){for(MediaPlayer p:audioPlayers)try{if(p.isPlaying())p.pause();}catch(Exception ignored){}}
+    private void stopAudio(){for(MediaPlayer p:audioPlayers)if(p!=null)try{if(p.isPlaying())p.pause();}catch(Exception ignored){}}
+
+    private void showAudioMixer(){
+        if(audioTracks.isEmpty()){status.setText("  Спочатку додайте аудіодоріжку");return;}
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(20,8,20,8);
+        for(int i=0;i<audioTracks.size();i++){
+            final int index=i;
+            TextView label=new TextView(this);label.setText("Аудіодоріжка "+(i+1)+" — "+(audioMuted.get(i)?"вимкнена":Math.round(audioVolumes.get(i)*100)+"%"));label.setTextColor(Color.WHITE);panel.addView(label);
+            SeekBar volume=new SeekBar(this);volume.setMax(100);volume.setProgress(Math.round(audioVolumes.get(i)*100));volume.setEnabled(!audioMuted.get(i));panel.addView(volume);
+            volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                public void onProgressChanged(SeekBar s,int value,boolean user){if(user){audioVolumes.set(index,value/100f);label.setText("Аудіодоріжка "+(index+1)+" — "+value+"%");applyAudioVolume(index);}}
+                public void onStartTrackingTouch(SeekBar s){}
+                public void onStopTrackingTouch(SeekBar s){}
+            });
+            CheckBox mute=new CheckBox(this);mute.setText("Без звуку");mute.setTextColor(Color.WHITE);mute.setChecked(audioMuted.get(i));panel.addView(mute);
+            mute.setOnCheckedChangeListener((button,checked)->{audioMuted.set(index,checked);volume.setEnabled(!checked);applyAudioVolume(index);label.setText("Аудіодоріжка "+(index+1)+" — "+(checked?"вимкнена":Math.round(audioVolumes.get(index)*100)+"%"));});
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Мікшер аудіо (попередній перегляд)")
+          .setView(panel).setPositiveButton("Готово",null).show();
+    }
+    private void applyAudioVolume(int index){
+        if(index<0||index>=audioPlayers.size())return;
+        MediaPlayer player=audioPlayers.get(index);if(player==null)return;
+        float value=audioMuted.get(index)?0f:audioVolumes.get(index);try{player.setVolume(value,value);}catch(Exception ignored){}
+    }
     @Override protected void onPause(){super.onPause();stopAudio();}
 
     private void exportDialog(){
