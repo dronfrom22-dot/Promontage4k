@@ -135,7 +135,9 @@ public class MainActivity extends Activity {
     private void markIn(){
         if(!validSelection())return; long p=playhead(); long end=trimOut.get(selected)<0?durationMs:trimOut.get(selected);
         if(p>=end){status.setText("  IN має бути раніше за OUT");return;}
-        long previousIn=trimIn.get(selected);\n        if(clipStartMs.get(selected)>=0)clipStartMs.set(selected,Math.max(0L,clipStartMs.get(selected)+(p-previousIn)));\n        trimIn.set(selected,p); updateTrimLabel(); status.setText("  IN: "+time(p));
+        long previousIn=trimIn.get(selected);
+        if(clipStartMs.get(selected)>=0)clipStartMs.set(selected,Math.max(0L,clipStartMs.get(selected)+(p-previousIn)));
+        trimIn.set(selected,p); updateTrimLabel(); status.setText("  IN: "+time(p));
     }
     private void markOut(){
         if(!validSelection())return; long p=playhead();
