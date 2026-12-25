@@ -80,7 +80,7 @@ public final class MontageExportEngine {
                         Collections.singletonList(Presentation.createForWidthAndHeight(
                                 3840, 2160, Presentation.LAYOUT_SCALE_TO_FIT)));
                 videoSequence.addItem(new EditedMediaItem.Builder(blackItem)
-                        .setEffects(blackEffects).build());
+                        .setFrameRate(30).setEffects(blackEffects).build());
             }
 
             MediaItem media = new MediaItem.Builder()
@@ -93,7 +93,7 @@ public final class MontageExportEngine {
             Effects videoEffects = new Effects(Collections.emptyList(),
                     Collections.singletonList(Presentation.createForWidthAndHeight(
                             3840, 2160, Presentation.LAYOUT_SCALE_TO_FIT)));
-            videoSequence.addItem(new EditedMediaItem.Builder(media).setEffects(videoEffects).build());
+            videoSequence.addItem(new EditedMediaItem.Builder(media).setFrameRate(30).setEffects(videoEffects).build());
             timelineCursorMs = actualStartMs + (sourceOutMs - sourceInMs);
         }
 
