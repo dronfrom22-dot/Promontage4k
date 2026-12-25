@@ -59,7 +59,7 @@ public final class MontageExportEngine {
         }
 
         ArrayList<EditedMediaItemSequence> sequences = new ArrayList<>();
-        sequences.add(EditedMediaItemSequence.withAudioAndVideoFrom(videoItems));
+        sequences.add(new EditedMediaItemSequence.Builder(videoItems)\n                .experimentalSetForceAudioTrack(true).experimentalSetForceVideoTrack(true).build());
         if (audioUris != null) {
             for (Uri audio : audioUris) {
                 if (audio == null) continue;
