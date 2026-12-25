@@ -19,7 +19,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 
-public class MainActivity extends Activity {
+@androidx.media3.common.util.UnstableApi\npublic class MainActivity extends Activity {
     private final ArrayList<Uri> clips = new ArrayList<>();
     private final ArrayList<Long> trimIn = new ArrayList<>();
     private final ArrayList<Long> trimOut = new ArrayList<>();
@@ -308,40 +308,23 @@ public class MainActivity extends Activity {
         Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("video/mp4");i.putExtra(Intent.EXTRA_TITLE,"ProMontage4K-trimmed.mp4");startActivityForResult(i,SAVE_VIDEO);
     }
     private void exportTrimmed(Uri dest){
-        final Uri source=clips.get(selected);
-        final long startUs=trimIn.get(selected)*1000L;
-        final long endMs=trimOut.get(selected)<0?Long.MAX_VALUE:trimOut.get(selected);
-        status.setText("  Експорт фрагмента...");
-        new Thread(()->{
-            MediaExtractor ex=new MediaExtractor();MediaMuxer mux=null;ParcelFileDescriptor pfd=null;boolean started=false;
-            try{
-                ex.setDataSource(this,source,null);
-                pfd=getContentResolver().openFileDescriptor(dest,"w");
-                if(pfd==null)throw new IllegalStateException("Не вдалося відкрити файл");
-                mux=new MediaMuxer(pfd.getFileDescriptor(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-                int count=ex.getTrackCount();int[] map=new int[count];Arrays.fill(map,-1);
-                for(int i=0;i<count;i++){MediaFormat f=ex.getTrackFormat(i);String mime=f.getString(MediaFormat.KEY_MIME);if(mime!=null&&(mime.startsWith("video/")||mime.startsWith("audio/")))map[i]=mux.addTrack(f);}
-                mux.start();started=true;
-                for(int i=0;i<count;i++)if(map[i]>=0)ex.selectTrack(i);
-                ByteBuffer buf=ByteBuffer.allocate(4*1024*1024);
-                android.media.MediaCodec.BufferInfo bi=new android.media.MediaCodec.BufferInfo();
-                long endUs=endMs==Long.MAX_VALUE?Long.MAX_VALUE:endMs*1000L;
-                ex.seekTo(startUs,MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
-                while(true){
-                    int track=ex.getSampleTrackIndex();if(track<0)break;
-                    long pts=ex.getSampleTime();if(pts<0)break;
-                    if(pts>endUs)break;
-                    if(pts>=startUs&&map[track]>=0){
-                        buf.clear();int size=ex.readSampleData(buf,0);if(size<0)break;
-                        bi.offset=0;bi.size=size;bi.presentationTimeUs=pts-startUs;bi.flags=ex.getSampleFlags();
-                        mux.writeSampleData(map[track],buf,bi);
+        if(clips.isEmpty()){status.setText("  Додайте відео перед експортом");return;}
+        ArrayList<Uri> videoSnapshot=new ArrayList<>(clips);
+        ArrayList<Long> inSnapshot=new ArrayList<>(trimIn);
+        ArrayList<Long> outSnapshot=new ArrayList<>(trimOut);
+        ArrayList<Uri> audioSnapshot=new ArrayList<>(audioTracks);
+        status.setText("  Рендер повного монтажу H.264/AAC...");
+        try {
+            MontageExportEngine.export(this,videoSnapshot,inSnapshot,outSnapshot,audioSnapshot,dest,
+                new MontageExportEngine.Callback(){
+                    @Override public void onCompleted(){
+                        runOnUiThread(()->status.setText("  Увесь монтаж MP4 успішно збережено"));
                     }
-                    ex.advance();
-                }
-                mux.stop();started=false;
-                runOnUiThread(()->status.setText("  Фрагмент MP4 збережено"));
-            }catch(Exception e){String msg=e.getMessage()==null?"невідома помилка":e.getMessage();runOnUiThread(()->status.setText("  Помилка експорту: "+msg));}
-            finally{try{ex.release();}catch(Exception ignored){}if(mux!=null){if(started)try{mux.stop();}catch(Exception ignored){}try{mux.release();}catch(Exception ignored){}}if(pfd!=null)try{pfd.close();}catch(Exception ignored){}}
-        }).start();
-    }
-}
+                    @Override public void onError(String message){
+                        runOnUiThread(()->status.setText("  Помилка рендеру: "+message));
+                    }
+                });
+        } catch(Exception e) {
+            status.setText("  Не вдалося почати експорт: "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()));
+        }
+    }}
