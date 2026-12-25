@@ -320,17 +320,20 @@ public class MainActivity extends Activity {
         ArrayList<Long> startSnapshot=new ArrayList<>(clipStartMs);
         ArrayList<Uri> audioSnapshot=new ArrayList<>(audioTracks);
         status.setText("  Рендер повного монтажу H.264/AAC...");
-        try {
-            MontageExportEngine.export(this,videoSnapshot,inSnapshot,outSnapshot,startSnapshot,audioSnapshot,dest,
-                new MontageExportEngine.Callback(){
-                    @Override public void onCompleted(){
-                        runOnUiThread(()->status.setText("  Увесь монтаж MP4 успішно збережено"));
-                    }
-                    @Override public void onError(String message){
-                        runOnUiThread(()->status.setText("  Помилка рендеру: "+message));
-                    }
-                });
-        } catch(Exception e) {
-            status.setText("  Не вдалося почати експорт: "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()));
-        }
+        new Thread(() -> {
+            try {
+                MontageExportEngine.export(this,videoSnapshot,inSnapshot,outSnapshot,startSnapshot,audioSnapshot,dest,
+                    new MontageExportEngine.Callback(){
+                        @Override public void onCompleted(){
+                            runOnUiThread(()->status.setText("  Увесь монтаж MP4 успішно збережено"));
+                        }
+                        @Override public void onError(String message){
+                            runOnUiThread(()->status.setText("  Помилка рендеру: "+message));
+                        }
+                    });
+            } catch(Exception e) {
+                String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(()->status.setText("  Не вдалося підготувати монтаж: "+message));
+            }
+        }, "ProMontagePrepare").start();
     }}
